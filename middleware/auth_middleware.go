@@ -49,7 +49,12 @@ func AuthMiddleware(requiredRole string) gin.HandlerFunc {
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, fmt.Errorf("metode signing tidak valid")
 			}
-			return []byte(os.Getenv("JWT_SECRET")), nil
+			// Gunakan secret yang sama dengan GenerateToken
+			secret := os.Getenv("JWT_SECRET")
+			if secret == "" {
+				secret = "your-super-secret-jwt-key-change-this-in-production" // Default untuk development
+			}
+			return []byte(secret), nil
 		})
 
 		// 5. Cek isi Token & Role

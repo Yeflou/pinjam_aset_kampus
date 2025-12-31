@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"pinjam_aset_kampus/config"
 	"pinjam_aset_kampus/models"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -13,8 +14,24 @@ func IndexLoans(c *gin.Context) {
 	var loans []models.Loan
 	config.DB.Preload("User").Preload("Item").Order("created_at desc").Find(&loans)
 
+	// Cek status terlambat untuk setiap peminjaman
+	now := time.Now()
+	for i := range loans {
+		// Bandingkan dengan tanggal saja (abaikan waktu)
+		dueDate := loans[i].DueDate
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+		if loans[i].Status == "dipinjam" && today.After(dueDate) {
+			loans[i].Status = "terlambat"
+		}
+	}
+
+	// Ambil parameter success untuk notifikasi
+	success := c.Query("success")
+
 	c.HTML(http.StatusOK, "admin/loans.html", gin.H{
-		"Loans": loans,
+		"Loans":   loans,
+		"Success": success,
 	})
 }
 
@@ -40,6 +57,19 @@ func IndexReports(c *gin.Context) {
 	}
 
 	query.Find(&loans)
+
+	// Cek status untuk setiap peminjaman
+	now := time.Now()
+	for i := range loans {
+		// Jika sudah dikembalikan tapi terlambat, ubah status jadi "terlambat"
+		if loans[i].ReturnDate != nil && loans[i].ReturnDate.After(loans[i].DueDate) {
+			loans[i].Status = "terlambat"
+		}
+		// Jika masih dipinjam dan sudah melewati due date, status "terlambat"
+		if loans[i].Status == "dipinjam" && now.After(loans[i].DueDate) {
+			loans[i].Status = "terlambat"
+		}
+	}
 
 	// Ambil data user untuk dropdown filter
 	config.DB.Where("role = ?", "user").Find(&users)

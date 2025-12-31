@@ -182,7 +182,12 @@ func SendReminder(c *gin.Context) {
 	var loan models.Loan
 	// Preload User & Item biar kita bisa sebut nama mereka di pesan
 	if err := config.DB.Preload("User").Preload("Item").First(&loan, loanID).Error; err != nil {
-		c.String(404, "Data tidak ditemukan")
+		// Check if this is an AJAX request
+		if c.GetHeader("Accept") == "application/json" || c.GetHeader("X-Requested-With") == "XMLHttpRequest" {
+			c.JSON(404, gin.H{"success": false, "message": "Data tidak ditemukan"})
+		} else {
+			c.String(404, "Data tidak ditemukan")
+		}
 		return
 	}
 
@@ -196,8 +201,21 @@ func SendReminder(c *gin.Context) {
 		IsRead:  false, // Belum dibaca
 	}
 
-	config.DB.Create(&notif)
+	if err := config.DB.Create(&notif).Error; err != nil {
+		// Check if this is an AJAX request
+		if c.GetHeader("Accept") == "application/json" || c.GetHeader("X-Requested-With") == "XMLHttpRequest" {
+			c.JSON(500, gin.H{"success": false, "message": "Gagal menyimpan notifikasi"})
+		} else {
+			c.String(500, "Gagal menyimpan notifikasi")
+		}
+		return
+	}
 
-	// Balik ke halaman laporan
-	c.Redirect(http.StatusFound, "/admin/reports")
+	// Response sukses - selalu kembalikan JSON untuk AJAX request
+	if c.GetHeader("Accept") == "application/json" || c.GetHeader("X-Requested-With") == "XMLHttpRequest" {
+		c.JSON(200, gin.H{"success": true, "message": "Pengingat berhasil disampaikan"})
+	} else {
+		// Balik ke halaman loans dengan pesan sukses (fallback for non-AJAX requests)
+		c.Redirect(http.StatusFound, "/admin/loans?success=pengingat_berhasil")
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"pinjam_aset_kampus/controllers"
 	"pinjam_aset_kampus/middleware" // <-- Penting: Import middleware
 	"pinjam_aset_kampus/models"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -42,12 +43,48 @@ func main() {
 		// Bikin Admin
 		hashAdmin, _ := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
 		config.DB.Create(&models.User{Name: "Super Admin", Email: "super@admin.com", Password: string(hashAdmin), Role: "admin"})
-		
+
 		// Bikin Mahasiswa
 		hashMhs, _ := bcrypt.GenerateFromPassword([]byte("mhs123"), bcrypt.DefaultCost)
 		config.DB.Create(&models.User{Name: "Budi Santoso", Email: "budi@mhs.ac.id", Password: string(hashMhs), Role: "user"})
 
 		c.String(200, "Akun Admin (super@admin.com / admin123) & User (budi@mhs.ac.id / mhs123) berhasil dibuat!")
+	})
+
+	// [TESTING ONLY] Route untuk membuat data peminjaman terlambat
+	r.GET("/test-late-loan", func(c *gin.Context) {
+		// Buat data peminjaman yang sudah terlambat (DueDate kemarin)
+		yesterday := time.Now().AddDate(0, 0, -1)
+
+		// Cari user dan item yang ada
+		var user models.User
+		var item models.Item
+
+		config.DB.Where("role = ?", "user").First(&user)
+		config.DB.Where("stock > ?", 0).First(&item)
+
+		if user.ID == 0 || item.ID == 0 {
+			c.String(400, "Tidak ada user atau item untuk testing. Jalankan /buat-akun-test terlebih dahulu")
+			return
+		}
+
+		// Buat peminjaman dengan DueDate kemarin
+		lateLoan := models.Loan{
+			UserID:     user.ID,
+			ItemID:     item.ID,
+			BorrowDate: time.Now().AddDate(0, 0, -3), // 3 hari yang lalu
+			DueDate:    yesterday,                      // Kemarin harus dikembalikan
+			Status:     "dipinjam",
+			Notes:      "Testing terlambat",
+		}
+
+		config.DB.Create(&lateLoan)
+
+		// Kurangi stok
+		item.Stock = item.Stock - 1
+		config.DB.Save(&item)
+
+		c.String(200, "Data peminjaman terlambat berhasil dibuat! ID: %d, DueDate: %s", lateLoan.ID, yesterday.Format("02 Jan 2006"))
 	})
 
 	// --- B. ROUTE ADMIN ---

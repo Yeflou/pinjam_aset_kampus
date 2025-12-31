@@ -51,8 +51,16 @@ func Login(c *gin.Context) {
 	}
 
 	// Simpan Token di Cookie Browser (Supaya user tetap login saat pindah halaman)
-	// Nama cookie: "token", expired: 3600*24 detik (1 hari)
-	c.SetCookie("token", token, 3600*24, "/", "localhost", false, true)
+	// Nama cookie: "token", expired: 3600*24*7 detik (7 hari), persistent session
+	// Parameter: name, value, maxAge, path, domain, secure, httpOnly
+	c.SetCookie("token", token, 3600*24*7, "/", "", false, true)
+
+	// Untuk admin, pastikan session lebih persistent dengan header tambahan
+	if user.Role == "admin" {
+		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.Header("Pragma", "no-cache")
+		c.Header("Expires", "0")
+	}
 
 	// Redirect sesuai Role
 	if user.Role == "admin" {
