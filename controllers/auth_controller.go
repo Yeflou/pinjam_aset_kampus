@@ -2,67 +2,65 @@ package controllers
 
 import (
 	"net/http"
-	"pinjam_aset_kampus/config"  // SESUAIKAN
-	"pinjam_aset_kampus/models"  // SESUAIKAN
-	"pinjam_aset_kampus/utils"   // SESUAIKAN
+	"pinjam_aset_kampus/config"
+	"pinjam_aset_kampus/models"
+	"pinjam_aset_kampus/utils"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// 1. Tampilkan Halaman Login (GET)
+
+// ================= LOGIN =================
+
+// Tampilkan Halaman Login (GET)
 func ShowLoginPage(c *gin.Context) {
-	c.HTML(http.StatusOK, "auth/login.html", gin.H{})
+	c.HTML(http.StatusOK, "login.html", gin.H{})
 }
 
-// 2. Proses Login (POST)
+// Proses Login (POST)
 func Login(c *gin.Context) {
-	// Ambil input dari form HTML
 	email := c.PostForm("email")
 	password := c.PostForm("password")
 
 	var user models.User
 
-	// Cek apakah email ada di database?
+	// Cek email
 	if err := config.DB.Where("email = ?", email).First(&user).Error; err != nil {
-		c.HTML(http.StatusUnauthorized, "views/auth/login.html", gin.H{"Error": "Email tidak ditemukan!"})
+		c.HTML(http.StatusUnauthorized, "login.html", gin.H{
+			"Error": "Email tidak ditemukan!",
+		})
 		return
 	}
 
-	// Cek Password (Hash vs Input)
-	// PENTING: Karena data dummy di DB passwordnya belum di-hash (masih plain text 'admin123'),
-	// maka logic bcrypt ini akan gagal untuk data dummy lama.
-	// Kita akan perbaiki datanya nanti.
-	err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password))
-	
-	// SEMENTARA: Kalau mau login pakai data dummy yang belum di-hash, buka komentar baris bawah ini:
-	// if user.Password != password { err = 1 } else { err = nil } // HANYA UNTUK TESTING DUMMY
-
-	if err != nil {
-		c.HTML(http.StatusUnauthorized, "views/auth/login.html", gin.H{"Error": "Password salah!"})
+	// Cek password (bcrypt)
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)); err != nil {
+		c.HTML(http.StatusUnauthorized, "login.html", gin.H{
+			"Error": "Password salah!",
+		})
 		return
 	}
 
-	// Generate JWT Token
+	// Generate JWT
 	token, err := utils.GenerateToken(user.ID, user.Role)
 	if err != nil {
-		c.HTML(http.StatusInternalServerError, "views/auth/login.html", gin.H{"Error": "Gagal membuat token"})
+		c.HTML(http.StatusInternalServerError, "login.html", gin.H{
+			"Error": "Gagal membuat token",
+		})
 		return
 	}
 
-	// Simpan Token di Cookie Browser (Supaya user tetap login saat pindah halaman)
-	// Nama cookie: "token", expired: 3600*24*7 detik (7 hari), persistent session
-	// Parameter: name, value, maxAge, path, domain, secure, httpOnly
-	c.SetCookie("token", token, 3600*24*7, "/", "", false, true)
+	// Set cookie
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     "token",
+		Value:    token,
+		MaxAge:   3600 * 24 * 7, // 7 hari
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 
-	// Untuk admin, pastikan session lebih persistent dengan header tambahan
-	if user.Role == "admin" {
-		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
-		c.Header("Pragma", "no-cache")
-		c.Header("Expires", "0")
-	}
-
-	// Redirect sesuai Role
+	// Redirect sesuai role
 	if user.Role == "admin" {
 		c.Redirect(http.StatusFound, "/admin/dashboard")
 	} else {
@@ -70,54 +68,73 @@ func Login(c *gin.Context) {
 	}
 }
 
-// 3. Logout
+
+// ================= LOGOUT =================
+
 func Logout(c *gin.Context) {
-	// Hapus cookie dengan set expired time ke masa lalu
-	c.SetCookie("token", "", -1, "/", "localhost", false, true)
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     "token",
+		Value:    "",
+		MaxAge:   -1,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
 	c.Redirect(http.StatusFound, "/login")
 }
 
-// --- TAMBAHAN UNTUK REGISTER ---
 
-// 1. Tampilkan Halaman Register
+// ================= REGISTER =================
+
+// Tampilkan Halaman Register
 func ShowRegisterPage(c *gin.Context) {
-	c.HTML(http.StatusOK, "auth/register.html", gin.H{})
+	c.HTML(http.StatusOK, "register.html", gin.H{})
 }
 
-// 2. Proses Register User Baru
+// Proses Register
 func Register(c *gin.Context) {
 	name := c.PostForm("name")
 	email := c.PostForm("email")
 	password := c.PostForm("password")
 
-	// Validasi sederhana
 	if name == "" || email == "" || password == "" {
-		c.HTML(http.StatusBadRequest, "auth/register.html", gin.H{"Error": "Semua kolom wajib diisi!"})
+		c.HTML(http.StatusBadRequest, "register.html", gin.H{
+			"Error": "Semua kolom wajib diisi!",
+		})
 		return
 	}
 
-	// Hash Password (PENTING! Jangan simpan polos)
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		c.HTML(http.StatusInternalServerError, "auth/register.html", gin.H{"Error": "Gagal enkripsi password"})
+		c.HTML(http.StatusInternalServerError, "register.html", gin.H{
+			"Error": "Gagal mengenkripsi password",
+		})
 		return
 	}
 
-	// Simpan ke Database
-	// Catatan: Role otomatis di-set 'user'. Admin tidak bisa daftar lewat sini (harus lewat database/seeder)
-	newUser := models.User{
+	user := models.User{
 		Name:     name,
 		Email:    email,
 		Password: string(hashedPassword),
-		Role:     "user", 
+		Role:     "user",
 	}
 
-	if err := config.DB.Create(&newUser).Error; err != nil {
-		// Error biasanya karena email sudah terpakai
-		c.HTML(http.StatusBadRequest, "auth/register.html", gin.H{"Error": "Email sudah terdaftar!"})
+	if err := config.DB.Create(&user).Error; err != nil {
+		c.HTML(http.StatusBadRequest, "register.html", gin.H{
+			"Error": "Email sudah terdaftar!",
+		})
 		return
 	}
 
-	// Redirect ke halaman login setelah sukses
-	c.HTML(http.StatusOK, "auth/login.html", gin.H{"Success": "Pendaftaran berhasil! Silakan login."})
+	c.HTML(http.StatusOK, "login.html", gin.H{
+		"Success": "Pendaftaran berhasil! Silakan login.",
+	})
+}
+
+
+// ================= LANDING PAGE =================
+
+func ShowLandingPage(c *gin.Context) {
+	c.HTML(http.StatusOK, "landing.html", gin.H{})
 }
